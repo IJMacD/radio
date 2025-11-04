@@ -23,3 +23,14 @@ services:
       - ICECAST_USERNAME=source
       - ICECAST_PASSWORD=hackme
     restart: unless-stopped
+  birdsong:
+    image: ijmacd/birdsong-radio:latest
+    depends_on:
+      - icecast
+    environment:
+      - ICECAST_HOST=icecast
+      - ICECAST_PORT=8000
+      - ICECAST_MOUNT=/birdsong
+      - ICECAST_USERNAME=source
+      - ICECAST_PASSWORD=hackme
+    restart: unless-stopped

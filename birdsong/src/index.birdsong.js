@@ -164,8 +164,8 @@ async function playSoundEffect(soundEffect) {
 
 const host = process.env.ICECAST_HOST || 'localhost';
 const port = process.env.ICECAST_PORT || 8000;
-const username = process.env.ICECAST_SOURCE_USERNAME || 'source';
-const password = process.env.ICECAST_SOURCE_PASSWORD || 'hackme';
+const username = process.env.ICECAST_USERNAME || 'source';
+const password = process.env.ICECAST_PASSWORD || 'hackme';
 const auth = Buffer.from(`${username}:${password}`).toString('base64');
 const mount = process.env.ICECAST_MOUNT || '/birdsong';
 
@@ -183,13 +183,21 @@ Ice-Audio-Info: ice-samplerate=44100;ice-channels=2
 
 `);
 
-    encoder.pipe(client)
+});
 
-    runNoise()
-
-    runLongSoundEffect()
-
-    runShortSoundEffect()
+client.on('data', (data) => {
+    const response = data.toString();
+    if (response.includes('200 OK')) {
+        console.log('Authentication successful, starting audio stream...');
+        encoder.pipe(client);
+        runNoise();
+        runLongSoundEffect();
+        runShortSoundEffect();
+    } else {
+        console.error('Authentication failed or unexpected response from server:');
+        console.error(response);
+        process.exit(1);
+    }
 });
 
 client.on('end', () => {

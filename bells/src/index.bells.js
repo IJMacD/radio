@@ -58,8 +58,8 @@ function playBells(audioCtx, n, when) {
 
 const host = process.env.ICECAST_HOST || 'localhost';
 const port = process.env.ICECAST_PORT || 8000;
-const username = process.env.ICECAST_SOURCE_USERNAME || 'source';
-const password = process.env.ICECAST_SOURCE_PASSWORD || 'hackme';
+const username = process.env.ICECAST_USERNAME || 'source';
+const password = process.env.ICECAST_PASSWORD || 'hackme';
 const auth = Buffer.from(`${username}:${password}`).toString('base64');
 const mount = process.env.ICECAST_MOUNT || '/bells';
 
@@ -77,9 +77,19 @@ Ice-Audio-Info: ice-samplerate=44100;ice-channels=2
 
 `);
 
-    encoder.pipe(client)
+});
 
-    run()
+client.on('data', (data) => {
+    const response = data.toString();
+    if (response.includes('200 OK')) {
+        console.log('Authentication successful, starting audio stream...');
+        encoder.pipe(client)
+        run()
+    } else {
+        console.error('Authentication failed or unexpected response from server:');
+        console.error(response);
+        process.exit(1);
+    }
 });
 
 client.on('end', () => {
@@ -92,31 +102,6 @@ client.on('error', (err) => {
     process.exit(1);
 });
 
-/**
- * @param {AudioContext} audioCtx
- * @param {string} filePath
- * @param {number} numChannels
- * @param {number} sampleRate
- */
-function audioBufferFromRawFile(audioCtx, filePath, numChannels = 1, sampleRate = 44100) {
-    const fileBuffer = fs.readFileSync(filePath);
-    const audioBuffer = audioCtx.createBuffer(
-        numChannels,
-        fileBuffer.byteLength / (Float32Array.BYTES_PER_ELEMENT * numChannels),
-        sampleRate,
-    );
-
-    const fileBufferView = new Float32Array(fileBuffer.buffer);
-
-    for (let channel = 0; channel < numChannels; channel++) {
-        const nowBuffering = audioBuffer.getChannelData(channel);
-        for (let i = 0; i < audioBuffer.length; i++) {
-            nowBuffering[i] = fileBufferView[i * numChannels + channel];
-        }
-    }
-
-    return audioBuffer;
-}
 /**
  * @param {AudioContext} audioCtx
  * @param {string} filePath

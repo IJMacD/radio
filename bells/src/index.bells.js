@@ -56,14 +56,20 @@ function playBells(audioCtx, n, when) {
     }
 }
 
-const client = net.createConnection({ port: 8000, host: 'localhost' }, () => {
+const host = process.env.ICECAST_HOST || 'localhost';
+const port = process.env.ICECAST_PORT || 8000;
+const username = process.env.ICECAST_SOURCE_USERNAME || 'source';
+const password = process.env.ICECAST_SOURCE_PASSWORD || 'hackme';
+const auth = Buffer.from(`${username}:${password}`).toString('base64');
+const mount = process.env.ICECAST_MOUNT || '/bells';
+
+const client = net.createConnection({ port, host }, () => {
     console.log('Connected to server!');
-    client.write(`PUT /bells HTTP/1.1
+    client.write(`PUT ${mount} HTTP/1.1
 Content-Type: audio/mpeg
-Authorization: Basic c291cmNlOmhhY2ttZQ==
+Authorization: Basic ${auth}
 Ice-Name: Ships Bells Radio
-Ice-Url: https://ijmacd.com
-Ice-Genre: Rock
+Ice-Genre: Bells
 Ice-Private: 0
 Ice-Public: 0
 Ice-Description: This station plays ship bells throughout the watch.

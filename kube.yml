@@ -1,0 +1,147 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: icecast-secret
+type: Opaque
+data:
+  ICECAST_ADMIN_PASSWORD: aGFja21l # base64 encoded 'hackme'
+  ICECAST_SOURCE_PASSWORD: aGFja21l  # base64 encoded 'hackme'
+---
+apiVersion: apps/v1
+kind: Deployment  
+metadata:
+  name: icecast
+  labels:
+    app: icecast
+spec: 
+  replicas: 1
+  selector:
+    matchLabels:
+      app: icecast
+  template:
+    metadata:
+      labels:
+        app: icecast
+    spec:
+      containers:
+      - name: icecast
+        image: ijmacd/icecast:latest
+        ports:
+        - containerPort: 8000
+        env:
+        - name: ICECAST_HOSTNAME
+          value: "radio.ijmacd.com"
+        - name: ICECAST_ADMIN_USERNAME
+          value: "admin"
+        - name: ICECAST_LOCATION
+          value: "Earth"  
+        - name: ICECAST_ADMIN
+          value: "icemaster@radio.ijmacd.com"
+        - name: ICECAST_PORT
+          value: "8000"
+        envFrom:
+        - secretRef:
+            name: icecast-secret
+---
+apiVersion: apps/v1
+kind: Deployment  
+metadata:
+  name: bells 
+  labels:
+    app: bells
+spec: 
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bells  
+  template:
+    metadata:
+      labels:
+        app: bells
+    spec:
+      containers:
+      - name: bells
+        image: ijmacd/bells-radio:latest
+        env:  
+        - name: ICECAST_HOST
+          value: "icecast"
+        - name: ICECAST_PORT
+          value: "8000"
+        - name: ICECAST_MOUNT
+          value: "/bells"
+        - name: ICECAST_USERNAME
+          value: "source"
+        - name: ICECAST_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: icecast-secret
+              key: ICECAST_SOURCE_PASSWORD
+---
+apiVersion: apps/v1
+kind: Deployment  
+metadata:
+  name: birdsong
+  labels:
+    app: birdsong
+spec: 
+  replicas: 1
+  selector:
+    matchLabels:
+      app: birdsong  
+  template:
+    metadata:
+      labels:
+        app: birdsong
+    spec:
+      containers:
+      - name: birdsong
+        image: ijmacd/birdsong-radio:latest
+        env:  
+        - name: ICECAST_HOST
+          value: "icecast"
+        - name: ICECAST_PORT
+          value: "8000"
+        - name: ICECAST_MOUNT
+          value: "/birdsong"
+        - name: ICECAST_USERNAME
+          value: "source"
+        - name: ICECAST_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: icecast-secret
+              key: ICECAST_SOURCE_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: icecast
+spec:
+  selector:
+    app: icecast
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: 
+  name: icecast
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  rules:
+  - host: radio.ijmacd.com
+    http:
+      paths: 
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: icecast
+              port:
+                number: 8000 
+  tls: 
+  - hosts:
+    - radio.ijmacd.com
+    secretName: icecast-tls

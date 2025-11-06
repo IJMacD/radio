@@ -1,14 +1,57 @@
-import net from 'net';
 import { StreamAudioContext as AudioContext } from 'web-audio-engine'
 import lame from 'lame';
 import fs from 'fs';
 import path from 'path';
+import { getBlockInfo, getSubBlockValues } from './blocks.js';
+import Icecast from './icecast.js';
 
-const audioCtx = new AudioContext({float: true})
+const icecast = new Icecast({
+    host: process.env.ICECAST_HOST || 'localhost',
+    port: +(process.env.ICECAST_PORT || 8000),
+    mount: process.env.ICECAST_MOUNT || '/birdsong',
+    username: process.env.ICECAST_USERNAME || 'source',
+    password: process.env.ICECAST_PASSWORD || 'hackme',
+    name: 'Birdsong Radio',
+    genre: 'Nature',
+    description: 'A stream of birdsong and natural sounds.'
+});
 
-var encoder = lame.Encoder({channels: 2, bitDepth: 32, sampleRate: 44100, float: true });
-audioCtx.pipe(encoder)
-audioCtx.resume()
+icecast.connect((client) => {
+    console.log('Starting audio stream to Icecast server...');
+
+    const audioCtx = new AudioContext({
+        sampleRate: 44100,
+        numberOfChannels: 2,
+        float: true
+    });
+
+    const encoder = new lame.Encoder({
+        channels: 2,
+        bitDepth: 32,
+        sampleRate: 44100,
+        float: true
+    });
+
+    audioCtx.pipe(encoder);
+    audioCtx.resume();
+
+    // Pipe the encoder output to the Icecast client
+    encoder.pipe(client);
+
+    // Start generating audio
+    runNoise(audioCtx)
+    runBlockSoundEffects(audioCtx)
+
+    setInterval(() => runNoise(audioCtx), 30000);
+    setInterval(() => runBlockSoundEffects(audioCtx), 60000);
+
+}, (err) => {
+    console.error('Failed to connect to Icecast server:', err);
+    process.exit(1);
+}, () => {
+    console.log('Icecast connection ended.');
+    process.exit(1);
+});
 
 const soundEffects = [
     {path:"day/long/268953__harryscary__cicada-insects-8_25_13-10_09-pm.wav",weight:50,long:true,nightWeight:1},
@@ -80,157 +123,73 @@ const soundEffects = [
     {path:"day/short/voice-of-dove-bird-8601.wav",weight:50,long:false,nightWeight:1},
     {path:"day/short/western-meadowlark-song-323412.wav",weight:50,long:false,nightWeight:1},
     {path:"day/short/wock-wock-wock-393125.wav",weight:50,long:false,nightWeight:1},
-    {path:"night/long/268953__harryscary__cicada-insects-8_25_13-10_09-pm.wav",weight:1,long:true,nightWeight:50},
-    {path:"night/long/bullfrogs-67405.wav",weight:1,long:true,nightWeight:50},
-    {path:"night/long/cricket-357579.wav",weight:1,long:true,nightWeight:50},
-    {path:"night/long/frogs-at-night-stereo-271299.wav",weight:1,long:true,nightWeight:50},
-    {path:"night/short/birds-evening-sound-112334.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/cricket-insect-sound-176537.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/cricket-single-pretty-clean-internal-loop-badlands-ab-190818-26034.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/crickets-in-the-evening-392372.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/frog-croaking-type-2-293314.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/frog-croaking-type-4-293321.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/frogs-and-insects-at-night-271298.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/insect-chirping-393129.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/midnight-cricket-sound-403101.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/night-in-nature-126655.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/owl-hooting-48028.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/owl-hooting-left-to-right-stereo-240676.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/singing-crickets-at-the-night-230342.wav",weight:1,long:false,nightWeight:50},
-    {path:"night/short/sound-of-hooting-owls-in-nighttime-hd-263177.wav",weight:1,long:false,nightWeight:50},
 ]
+
+const longSoundEffects = soundEffects.filter(se => se.long);
+const shortSoundEffects = soundEffects.filter(se => !se.long);
 
 const noiseContext = {};
 
-function runNoise () {
+/**
+ * @param {AudioContext} audioCtx
+ */
+function runNoise(audioCtx) {
     const noiseSource = audioCtx.createBufferSource();
     noiseSource.buffer = generateBrownNoiseBuffer(audioCtx, 30, 2, 44100, 0.05, noiseContext);
     noiseSource.connect(audioCtx.destination);
     const nextStart = Math.ceil(audioCtx.currentTime / 30) * 30;
     noiseSource.start(nextStart);
-
-    setTimeout(() => {
-        runNoise()
-    }, 30000);
 }
 
-function getDayWeightFactor() {
-    const hour = new Date().getHours();
-    if (hour >= 6 && hour < 20) {
-        return 1.0; // Daytime
-    } else if (hour >= 5 && hour < 6) {
-        return 0.5; // Dawn
-    } else if (hour >= 20 && hour < 21) {
-        return 0.5; // Dusk
-    } else {
-        return 0.0; // Nighttime
+const ONE_MINUTE = 60 * 1000;
+/**
+ * @param {AudioContext} audioCtx
+ */
+async function runBlockSoundEffects(audioCtx) {
+    const now = Date.now();
+    const audioCtxNow = audioCtx.currentTime
+    const offsetUntilNextMinute = ONE_MINUTE - (now % ONE_MINUTE);
+    const nextMinuteStart = now + offsetUntilNextMinute
+
+    const when = audioCtxNow + offsetUntilNextMinute / 1000
+
+    const blockInfo = getBlockInfo(nextMinuteStart);
+    const minuteIndex = Math.floor((nextMinuteStart % (30 * ONE_MINUTE)) / ONE_MINUTE);
+    const subBlockValues = getSubBlockValues(blockInfo.blockHash, minuteIndex);
+
+    // console.log(`Now: ${new Date(now).toISOString()}`)
+    // console.log(`Next minute start: ${new Date(nextMinuteStart).toISOString()}`)
+    // console.log(blockInfo)
+    // console.log(`Next minute index: ${minuteIndex}`)
+
+    // Play long sound effect based on long sub-block value
+    const longIndex = subBlockValues.longSubBlockValue % longSoundEffects.length;
+    const selectedLongSoundEffect = longSoundEffects[longIndex];
+    console.log(`Playing  long sound effect @ ${new Date(nextMinuteStart).toISOString()}: ${selectedLongSoundEffect.path}`);
+    playSoundEffect(audioCtx, selectedLongSoundEffect, when);
+
+    // Play short sound effects based on short sub-block values
+    for (let i = 0; i < subBlockValues.shortSubBlockValues.length; i++) {
+        const shortIndex = subBlockValues.shortSubBlockValues[i] % shortSoundEffects.length;
+        const selectedShortSoundEffect = shortSoundEffects[shortIndex];
+        console.log(`Playing short sound effect @ ${new Date(nextMinuteStart + i * 10000).toISOString()}: ${selectedShortSoundEffect.path}`);
+        playSoundEffect(audioCtx, selectedShortSoundEffect, when + i * 10);
     }
 }
 
-async function runLongSoundEffect () {
-    const longSoundEffects = soundEffects.filter(se => se.long);
-    let selectedSoundEffect = chooseSoundEffect(longSoundEffects);
-    console.log(`Playing sound effect: ${selectedSoundEffect.path}`);
-    playSoundEffect(selectedSoundEffect);
-
-    setTimeout(() => {
-        runLongSoundEffect()
-    }, 120 * 1000);
-}
-
-async function runShortSoundEffect () {
-    const shortSoundEffects = soundEffects.filter(se => !se.long);
-    let selectedSoundEffect = chooseSoundEffect(shortSoundEffects);
-    console.log(`Playing sound effect: ${selectedSoundEffect.path}`);
-    playSoundEffect(selectedSoundEffect);
-
-    setTimeout(() => {
-        runShortSoundEffect()
-    }, 10 * 1000);
-}
-
 /**
- * @param {{path: string,weight:number,long:boolean,nightWeight:number}} soundEffect
+ * @param {AudioContext} audioCtx
+ * @param {{path: string;weight: number;long: boolean;nightWeight: number;}} soundEffect
+ * @param {number} [when] 
  */
-async function playSoundEffect(soundEffect) {
+async function playSoundEffect(audioCtx, soundEffect, when = undefined) {
     const soundEffectBuffer = await audioBufferFromFile(audioCtx, path.join(import.meta.dirname, 'assets/', soundEffect.path));
     const soundEffectSource = audioCtx.createBufferSource();
     soundEffectSource.buffer = soundEffectBuffer;
     soundEffectSource.connect(audioCtx.destination);
-    const nextStart = Math.ceil(audioCtx.currentTime / soundEffectBuffer.duration) * soundEffectBuffer.duration;
-    soundEffectSource.start(nextStart);
-
+    soundEffectSource.start(when);
 }
 
-const host = process.env.ICECAST_HOST || 'localhost';
-const port = process.env.ICECAST_PORT || 8000;
-const username = process.env.ICECAST_USERNAME || 'source';
-const password = process.env.ICECAST_PASSWORD || 'hackme';
-const auth = Buffer.from(`${username}:${password}`).toString('base64');
-const mount = process.env.ICECAST_MOUNT || '/birdsong';
-
-const client = net.createConnection({ port, host }, () => {
-    console.log('Connected to server!');
-    client.write(`PUT ${mount} HTTP/1.1
-Content-Type: audio/mpeg
-Authorization: Basic ${auth}
-Ice-Name: Birdsong Radio
-Ice-Genre: Bells
-Ice-Private: 0
-Ice-Public: 0
-Ice-Description: This station plays birdsong.
-Ice-Audio-Info: ice-samplerate=44100;ice-channels=2
-
-`);
-
-});
-
-client.on('data', (data) => {
-    const response = data.toString();
-    if (response.includes('200 OK')) {
-        console.log('Authentication successful, starting audio stream...');
-        encoder.pipe(client);
-        runNoise();
-        runLongSoundEffect();
-        runShortSoundEffect();
-    } else {
-        console.error('Authentication failed or unexpected response from server:');
-        console.error(response);
-        process.exit(1);
-    }
-});
-
-client.on('end', () => {
-    console.log('Disconnected from server.');
-    process.exit(1);
-});
-
-client.on('error', (err) => {
-    console.error('Socket error:', err);
-    process.exit(1);
-});
-
-function chooseSoundEffect(soundEffects) {
-    const dayWeightFactor = getDayWeightFactor();
-    const nightWeightFactor = 1.0 - dayWeightFactor;
-    const totalWeight = soundEffects.reduce((sum, se) => {
-        const weight = se.weight * dayWeightFactor + se.nightWeight * nightWeightFactor;
-        return sum + weight;
-    }, 0);
-
-    let rand = Math.random() * totalWeight;
-    let selectedSoundEffect;
-    let cumlWeight = 0;
-    for (const se of soundEffects) {
-        const weight = se.weight * dayWeightFactor + se.nightWeight * nightWeightFactor;
-        cumlWeight += weight;
-        if (rand < cumlWeight) {
-            selectedSoundEffect = se;
-            break;
-        }
-    }
-    return selectedSoundEffect;
-}
 
 /**
  * @param {AudioContext} audioCtx

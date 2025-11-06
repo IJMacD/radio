@@ -72,7 +72,7 @@ Ice-Name: Ships Bells Radio
 Ice-Genre: Bells
 Ice-Private: 0
 Ice-Public: 0
-Ice-Description: This station plays ship bells throughout the watch.
+Ice-Description: This station plays ships bells throughout the watch.
 Ice-Audio-Info: ice-samplerate=44100;ice-channels=2
 
 `);

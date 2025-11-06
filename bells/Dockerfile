@@ -9,4 +9,4 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json yarn.lock ./
 COPY src ./src
-CMD [ "node", "/app/src/index.bells.js" ]
+CMD [ "node", "/app/src/index.js" ]

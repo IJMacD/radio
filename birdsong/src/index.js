@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 import { getBlockInfo, getSubBlockValues } from './blocks.js';
 import Icecast from './icecast.js';
-import { IcecastAudioContext } from './icecast-audioctx.js';
 
 const icecast = new Icecast({
     host: process.env.ICECAST_HOST || 'localhost',
@@ -12,12 +11,12 @@ const icecast = new Icecast({
     password: process.env.ICECAST_PASSWORD || 'hackme',
     name: 'Birdsong Radio',
     genre: 'Nature',
-    description: 'A stream of birdsong and natural sounds.'
+    description: 'A stream of birdsong and natural sounds.',
+    bitDepth: 32,
+    float: true,
 });
 
-const icecastAudioContext = new IcecastAudioContext(icecast, { bitDepth: 32, float: true })
-
-icecastAudioContext.connect((audioCtx) => {
+icecast.connect((audioCtx) => {
     console.log('Starting audio stream to Icecast server...');
 
     // Start generating audio

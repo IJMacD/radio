@@ -1,5 +1,4 @@
 import Icecast from './icecast.js';
-import { IcecastAudioContext } from './icecast-audioctx.js';
 
 import { Orca } from "@picovoice/orca-node";
 
@@ -15,12 +14,11 @@ const icecast = new Icecast({
     password: process.env.ICECAST_PASSWORD || 'hackme',
     name: 'Talking Clock',
     genre: 'Spoken Word',
-    description: 'The time announced at regular intervals.'
+    description: 'The time announced at regular intervals.',
+    channels: 1,
 });
 
-const icecastAudioContext = new IcecastAudioContext(icecast, { channels: 1 })
-
-icecastAudioContext.connect((audioCtx) => {
+icecast.connect((audioCtx) => {
     console.log('Starting audio stream to Icecast server...');
 
     // Start generating audio
@@ -49,7 +47,11 @@ function runClock (audioCtx) {
     const d = new Date(nextMinuteStart)
 
     const text = d.getMinutes() === 0 ?
-        `${d.getHours()} o'clock` :
+        (
+            d.getHours() === 0 ?
+                `midnight` :
+                `${d.getHours()} o'clock`
+        ) :
         `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`
 
     const result = orca.synthesize(text)

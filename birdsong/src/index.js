@@ -1,9 +1,8 @@
-import { StreamAudioContext as AudioContext } from 'web-audio-engine'
-import lame from 'lame';
 import fs from 'fs';
 import path from 'path';
 import { getBlockInfo, getSubBlockValues } from './blocks.js';
 import Icecast from './icecast.js';
+import { IcecastAudioContext } from './icecast-audioctx.js';
 
 const icecast = new Icecast({
     host: process.env.ICECAST_HOST || 'localhost',
@@ -16,27 +15,10 @@ const icecast = new Icecast({
     description: 'A stream of birdsong and natural sounds.'
 });
 
-icecast.connect((client) => {
+const icecastAudioContext = new IcecastAudioContext(icecast, { bitDepth: 32, float: true })
+
+icecastAudioContext.connect((audioCtx) => {
     console.log('Starting audio stream to Icecast server...');
-
-    const audioCtx = new AudioContext({
-        sampleRate: 44100,
-        numberOfChannels: 2,
-        float: true
-    });
-
-    const encoder = new lame.Encoder({
-        channels: 2,
-        bitDepth: 32,
-        sampleRate: 44100,
-        float: true
-    });
-
-    audioCtx.pipe(encoder);
-    audioCtx.resume();
-
-    // Pipe the encoder output to the Icecast client
-    encoder.pipe(client);
 
     // Start generating audio
     runNoise(audioCtx)

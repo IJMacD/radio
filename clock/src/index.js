@@ -1,10 +1,18 @@
 import Icecast from './icecast.js';
+import fs from 'fs'
+import path from 'path';
 
-import { Orca } from "@picovoice/orca-node";
+const __dirname = import.meta.dirname
+
+const fileBuffer = fs.readFileSync(path.join(__dirname, "assets/data.pcm"))
+const pcmData = new Int16Array(fileBuffer.buffer)
+
+/**
+ * @type {{ encoding: string, sampleRate: number, channels: number, samples: { text: string, start: number, length: number }[] }}
+ */
+const sampleIndex = JSON.parse(fs.readFileSync(path.join(__dirname, "assets/index.json"), "utf8"))
 
 const ONE_MINUTE = 60 * 1000
-
-const orca = new Orca(process.env.ORCA_ACCESS_KEY);
 
 const icecast = new Icecast({
     host: process.env.ICECAST_HOST || 'localhost',
@@ -54,13 +62,18 @@ function runClock (audioCtx) {
         ) :
         `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`
 
-    const result = orca.synthesize(text)
+    const sample = sampleIndex.samples.find(s => s.text === text)
 
-    const buffer = audioCtx.createBuffer(1, result.pcm.length, orca.sampleRate)
+    if (!sample) {
+        console.warn(`Could not find sample data for [${text}]`)
+        return
+    }
+
+    const buffer = audioCtx.createBuffer(1, sample.length, sampleIndex.sampleRate)
 
     const channelData = buffer.getChannelData(0)
     for (let i = 0; i < channelData.length; i++) {
-        channelData[i] = result.pcm[i] / 32768
+        channelData[i] = pcmData[sample.start + i] / 32768
     }
 
     const audioBuffer = audioCtx.createBufferSource()
